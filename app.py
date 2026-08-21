@@ -45,7 +45,8 @@ with col_l:
 with col_r:
     st.subheader("Infrastructure")
     for dev, usage in m['disks'].items():
-        st.write(render_bar(f"DSK {dev[:4]}", usage.percent), unsafe_allow_html=True)
+        dev_label = dev.rsplit('/', 1)[-1]
+        st.write(render_bar(f"DSK {dev_label}", usage.percent), unsafe_allow_html=True)
     
     st.divider()
     

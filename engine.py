@@ -2,6 +2,9 @@ import psutil
 import docker
 import datetime
 import os
+import time
+import concurrent.futures
+import config
 
 class MonitorEngine:
     def __init__(self):
@@ -11,6 +14,10 @@ class MonitorEngine:
             self.docker_client = docker.from_env()
         except:
             self.docker_client = None
+
+        self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=config.CONTAINER_STATS_WORKERS)
+        self._container_cache = []
+        self._container_cache_time = 0.0
 
     def get_system_metrics(self):
         vm = psutil.virtual_memory()
@@ -37,41 +44,70 @@ class MonitorEngine:
             "ram_used": vm.used / (1024**3),
             "ram_total": vm.total / (1024**3),
             "uptime": int((datetime.datetime.now() - datetime.datetime.fromtimestamp(psutil.boot_time())).total_seconds() // 3600),
-            "disks": {p.mountpoint: psutil.disk_usage(p.mountpoint) 
-                      for p in psutil.disk_partitions() 
-                      if 'loop' not in p.device and '/snap/' not in p.mountpoint},
+            "disks": self._get_disks(),
             "net": net
         }
 
+    def _get_disks(self):
+        # Разные mountpoint'ы могут указывать на один и тот же физический диск
+        # (особенно в контейнере) — дедуплицируем по device, а не по mountpoint
+        disks = {}
+        for p in psutil.disk_partitions():
+            if 'loop' in p.device or '/snap/' in p.mountpoint:
+                continue
+            if p.device in disks:
+                continue
+            try:
+                disks[p.device] = psutil.disk_usage(p.mountpoint)
+            except OSError:
+                continue
+        return disks
+
     def get_container_details(self):
         if not self.docker_client: return []
-        details = []
+
+        now = time.time()
+        if now - self._container_cache_time < config.CONTAINER_REFRESH_INTERVAL:
+            return self._container_cache
+
         cpu_count = psutil.cpu_count() or 1
-        
-        for c in self.docker_client.containers.list():
-            try:
-                s = c.stats(stream=False)
-                
-                cpu_delta = s['cpu_stats']['cpu_usage']['total_usage'] - s['precpu_stats']['cpu_usage']['total_usage']
-                sys_delta = s['cpu_stats']['system_cpu_usage'] - s['precpu_stats']['system_cpu_usage']
-                
-                cpu_pct = (cpu_delta / sys_delta) * cpu_count * 100.0 if sys_delta > 0 else 0.0
-                
-                ram_usage = s['memory_stats'].get('usage', 0)
-                cache = s['memory_stats'].get('stats', {}).get('inactive_file', 0)
-                ram_mb = (ram_usage - cache) / (1024**2)
+        try:
+            containers = self.docker_client.containers.list()
+        except Exception:
+            return self._container_cache
 
-                p_map = c.attrs.get('NetworkSettings', {}).get('Ports', {})
-                ports = [p_map[p][0]['HostPort'] for p in p_map if p_map[p]]
-                port_str = f":{','.join(ports)}" if ports else ""
+        # docker stats() блокируется на ~1-2с (Docker сэмплит cgroup дважды),
+        # поэтому опрашиваем контейнеры параллельно, а не последовательно
+        futures = [self._executor.submit(self._fetch_container_detail, c, cpu_count) for c in containers]
+        results = [f.result() for f in futures]
 
-                details.append({
-                    "name": c.name,
-                    "status": c.status,
-                    "cpu": f"{cpu_pct:.1f}%",
-                    "ram": f"{int(ram_mb)}M",
-                    "port": port_str
-                })
-            except: continue
-                
-        return sorted(details, key=lambda x: x['name'])
+        self._container_cache = sorted([d for d in results if d], key=lambda x: x['name'])
+        self._container_cache_time = now
+        return self._container_cache
+
+    def _fetch_container_detail(self, c, cpu_count):
+        try:
+            s = c.stats(stream=False)
+
+            cpu_delta = s['cpu_stats']['cpu_usage']['total_usage'] - s['precpu_stats']['cpu_usage']['total_usage']
+            sys_delta = s['cpu_stats']['system_cpu_usage'] - s['precpu_stats']['system_cpu_usage']
+
+            cpu_pct = (cpu_delta / sys_delta) * cpu_count * 100.0 if sys_delta > 0 else 0.0
+
+            ram_usage = s['memory_stats'].get('usage', 0)
+            cache = s['memory_stats'].get('stats', {}).get('inactive_file', 0)
+            ram_mb = (ram_usage - cache) / (1024**2)
+
+            p_map = c.attrs.get('NetworkSettings', {}).get('Ports', {})
+            ports = [p_map[p][0]['HostPort'] for p in p_map if p_map[p]]
+            port_str = f":{','.join(ports)}" if ports else ""
+
+            return {
+                "name": c.name,
+                "status": c.status,
+                "cpu": f"{cpu_pct:.1f}%",
+                "ram": f"{int(ram_mb)}M",
+                "port": port_str
+            }
+        except Exception:
+            return None
