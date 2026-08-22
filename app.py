@@ -1,7 +1,5 @@
 import streamlit as st
 import pandas as pd
-import time
-from collections import deque
 from engine import MonitorEngine
 import styles
 import config
@@ -12,56 +10,104 @@ styles.apply_styles()
 if 'engine' not in st.session_state:
     st.session_state.engine = MonitorEngine()
 
-m = st.session_state.engine.get_system_metrics()
+engine = st.session_state.engine
+
 
 # Функция для отрисовки шкалы в стиле htop
 def render_bar(label, percent, info="", width=30):
     filled = int((percent / 100) * width)
     bar = f"{'|' * filled}{'.' * (width - filled)}"
-    return f"**{label}** `[ {bar} ]` **{percent}%** {info}"
+    return f"**{label}** `[ {bar} ]` **{percent:.0f}%** {info}"
 
-# Header
+
+def render_container_table(containers):
+    if not containers:
+        st.caption("No containers found / Docker unavailable")
+        return
+
+    df = pd.DataFrame(containers)
+    df["alive"] = df["status"].apply(lambda s: "●" if s == "running" else "○")
+    df = df[["alive", "name", "port", "cpu_percent", "ram_percent", "ram_mb"]]
+
+    def _dot_style(val):
+        color = config.ACCENT_COLOR if val == "●" else "#555555"
+        return f"color: {color}; font-size: 1.1rem;"
+
+    st.dataframe(
+        df.style.map(_dot_style, subset=["alive"]),
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "alive": st.column_config.TextColumn(" ", width="small"),
+            "name": st.column_config.TextColumn("Container"),
+            "port": st.column_config.TextColumn("Port", width="small"),
+            "cpu_percent": st.column_config.ProgressColumn("CPU", format="%.1f%%", min_value=0, max_value=100),
+            "ram_percent": st.column_config.ProgressColumn("RAM %", format="%.1f%%", min_value=0, max_value=100),
+            "ram_mb": st.column_config.NumberColumn("RAM (MB)", format="%d MB"),
+        },
+    )
+
+
+# Статичный каркас страницы строится один раз за полный rerun.
+# Фрагменты ниже перерисовывают только содержимое своих плейсхолдеров
+# (system_box / network_box / storage_box / containers_box) на своём
+# собственном интервале — это убирает мигание списка контейнеров,
+# который раньше пересобирался целиком при каждом системном тике.
 st.title("KENNITORING NODE")
-st.caption(f"HW: INTEL NUC6 J3455 | UPTIME: {m['uptime']}H | TEMP: {int(m['temp'])}°C")
 st.divider()
 
-col_l, col_r = st.columns([1, 1])
+col_l, col_r = st.columns(2, gap="large")
 
 with col_l:
-    st.subheader("System Resources")
-    
-    # CPU Bar
-    st.write(render_bar("CPU", m['cpu']), unsafe_allow_html=True)
-    
-    # RAM Bar
-    ram_info = f"({m['ram_used']:.2f}G / {m['ram_total']:.2f}G)"
-    st.write(render_bar("MEM", m['ram'], ram_info), unsafe_allow_html=True)
-    
-    st.write("**Network I/O**")
-    if m['net']:
-        net_data = [{"NIC": n, "TX": f"{s.bytes_sent/1024**2:.1f}M", "RX": f"{s.bytes_recv/1024**2:.1f}M"} for n, s in m['net'].items()]
-        st.dataframe(pd.DataFrame(net_data), use_container_width=True, hide_index=True)
+    system_box = st.container(border=True)
+    network_box = st.container(border=True)
 
 with col_r:
-    st.subheader("Infrastructure")
-    for dev, usage in m['disks'].items():
-        dev_label = dev.rsplit('/', 1)[-1]
-        st.write(render_bar(f"DSK {dev_label}", usage.percent), unsafe_allow_html=True)
-    
-    st.divider()
-    
-    c_list = st.session_state.engine.get_container_details()
-    st.write(f"**Containers ({len(c_list)})**")
-    
-    # Формируем контейнеры БЕЗ сложных вложений, чтобы не ломался рендеринг
-    for c in c_list:
-        status_clr = config.ACCENT_COLOR if c['status'] == 'running' else "#555"
-        p_info = f" {c['port']}" if c['port'] else ""
-        
-        # Используем одну строку Markdown с HTML-вставкой только для цвета точки
-        container_line = f"<span style='color:{status_clr}'>●</span> **{c['name']}**`{p_info}` | {c['cpu']} | {c['ram']}"
-        st.write(container_line, unsafe_allow_html=True)
+    storage_box = st.container(border=True)
+    containers_box = st.container(border=True)
 
-if st.sidebar.checkbox('Live Update', value=True):
-    time.sleep(config.UPDATE_INTERVAL)
-    st.rerun()
+
+def render_system():
+    m = engine.get_system_metrics()
+
+    with system_box:
+        st.markdown("**SYSTEM RESOURCES**")
+        st.caption(f"HW: INTEL NUC6 J3455 · UPTIME {m['uptime']}H · TEMP {int(m['temp'])}°C")
+        st.write(render_bar("CPU", m['cpu']), unsafe_allow_html=True)
+        ram_info = f"({m['ram_used']:.2f}G / {m['ram_total']:.2f}G)"
+        st.write(render_bar("MEM", m['ram'], ram_info), unsafe_allow_html=True)
+
+    with network_box:
+        st.markdown("**NETWORK I/O**")
+        if m['net']:
+            net_data = [{"NIC": n, "TX": f"{s.bytes_sent/1024**2:.1f}M", "RX": f"{s.bytes_recv/1024**2:.1f}M"} for n, s in m['net'].items()]
+            st.dataframe(pd.DataFrame(net_data), width="stretch", hide_index=True)
+        else:
+            st.caption("No active network interfaces")
+
+    with storage_box:
+        st.markdown("**STORAGE**")
+        if m['disks']:
+            for dev, usage in m['disks'].items():
+                dev_label = dev.rsplit('/', 1)[-1]
+                st.write(render_bar(f"DSK {dev_label}", usage.percent), unsafe_allow_html=True)
+        else:
+            st.caption("No disks detected")
+
+
+def render_containers():
+    containers = engine.get_container_details()
+    with containers_box:
+        st.markdown(f"**CONTAINERS ({len(containers)})**")
+        render_container_table(containers)
+
+
+live = st.sidebar.checkbox('Live Update', value=True)
+
+# st.fragment(run_every=...) переопрашивает только тело фрагмента через
+# вебсокет, без полного rerun страницы (в отличие от прежнего
+# time.sleep() + st.rerun()) — это и было источником мигания.
+# У контейнеров свой, более редкий интервал (CONTAINER_REFRESH_INTERVAL),
+# так что таблица не перерисовывается на каждый системный тик.
+st.fragment(render_system, run_every=config.UPDATE_INTERVAL if live else None)()
+st.fragment(render_containers, run_every=config.CONTAINER_REFRESH_INTERVAL if live else None)()

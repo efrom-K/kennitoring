@@ -71,6 +71,7 @@ class MonitorEngine:
             return self._container_cache
 
         cpu_count = psutil.cpu_count() or 1
+        total_ram = psutil.virtual_memory().total
         try:
             containers = self.docker_client.containers.list()
         except Exception:
@@ -78,14 +79,14 @@ class MonitorEngine:
 
         # docker stats() блокируется на ~1-2с (Docker сэмплит cgroup дважды),
         # поэтому опрашиваем контейнеры параллельно, а не последовательно
-        futures = [self._executor.submit(self._fetch_container_detail, c, cpu_count) for c in containers]
+        futures = [self._executor.submit(self._fetch_container_detail, c, cpu_count, total_ram) for c in containers]
         results = [f.result() for f in futures]
 
         self._container_cache = sorted([d for d in results if d], key=lambda x: x['name'])
         self._container_cache_time = now
         return self._container_cache
 
-    def _fetch_container_detail(self, c, cpu_count):
+    def _fetch_container_detail(self, c, cpu_count, total_ram):
         try:
             s = c.stats(stream=False)
 
@@ -96,17 +97,20 @@ class MonitorEngine:
 
             ram_usage = s['memory_stats'].get('usage', 0)
             cache = s['memory_stats'].get('stats', {}).get('inactive_file', 0)
-            ram_mb = (ram_usage - cache) / (1024**2)
+            ram_bytes = max(ram_usage - cache, 0)
+            ram_mb = ram_bytes / (1024**2)
+            ram_pct = (ram_bytes / total_ram) * 100.0 if total_ram else 0.0
 
             p_map = c.attrs.get('NetworkSettings', {}).get('Ports', {})
-            ports = [p_map[p][0]['HostPort'] for p in p_map if p_map[p]]
-            port_str = f":{','.join(ports)}" if ports else ""
+            ports = sorted({p_map[p][0]['HostPort'] for p in p_map if p_map[p]})
+            port_str = ", ".join(ports) if ports else "-"
 
             return {
                 "name": c.name,
                 "status": c.status,
-                "cpu": f"{cpu_pct:.1f}%",
-                "ram": f"{int(ram_mb)}M",
+                "cpu_percent": round(cpu_pct, 1),
+                "ram_mb": round(ram_mb),
+                "ram_percent": round(ram_pct, 1),
                 "port": port_str
             }
         except Exception:

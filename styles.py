@@ -26,5 +26,14 @@ def apply_styles():
 
         header, footer {{ visibility: hidden; }}
         .block-container {{ padding-top: 1rem; }}
+
+        /* Карточки-секции (st.container(border=True)) */
+        div[data-testid="stVerticalBlockBorderWrapper"] {{
+            border-color: {config.BORDER_COLOR} !important;
+            background: #0D1117;
+            margin-bottom: 16px;
+            padding: 4px 4px;
+        }}
+        div[data-testid="stVerticalBlockBorderWrapper"] > div {{ gap: 0.4rem; }}
     </style>
     """, unsafe_allow_html=True)
