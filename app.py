@@ -48,66 +48,54 @@ def render_container_table(containers):
     )
 
 
-# Статичный каркас страницы строится один раз за полный rerun.
-# Фрагменты ниже перерисовывают только содержимое своих плейсхолдеров
-# (system_box / network_box / storage_box / containers_box) на своём
-# собственном интервале — это убирает мигание списка контейнеров,
-# который раньше пересобирался целиком при каждом системном тике.
 st.title("KENNITORING NODE")
 st.divider()
 
-col_l, col_r = st.columns(2, gap="large")
 
-with col_l:
-    system_box = st.container(border=True)
-    network_box = st.container(border=True)
-
-with col_r:
-    storage_box = st.container(border=True)
-    containers_box = st.container(border=True)
-
-
-def render_system():
+# Важно: каждый фрагмент строит СВОЙ DOM целиком, с нуля, при каждом тике —
+# включая свои st.columns()/st.container(). Раньше колонки/боксы создавались
+# ОДИН раз снаружи, а фрагменты писали в них через "with box:" — при
+# периодическом run_every-тике Streamlit не обновлял такой внешний контейнер
+# на месте, а ДОБАВЛЯЛ новый набор виджетов поверх старого (DOM рос на
+# сотни узлов в секунду) — это и было причиной мигания и "зависших" цифр.
+def render_system_and_storage():
     m = engine.get_system_metrics()
+    col_l, col_r = st.columns(2, gap="large")
 
-    with system_box:
-        st.markdown("**SYSTEM RESOURCES**")
-        st.caption(f"HW: INTEL NUC6 J3455 · UPTIME {m['uptime']}H · TEMP {int(m['temp'])}°C")
-        st.write(render_bar("CPU", m['cpu']), unsafe_allow_html=True)
-        ram_info = f"({m['ram_used']:.2f}G / {m['ram_total']:.2f}G)"
-        st.write(render_bar("MEM", m['ram'], ram_info), unsafe_allow_html=True)
+    with col_l:
+        with st.container(border=True):
+            st.markdown("**SYSTEM RESOURCES**")
+            st.caption(f"HW: INTEL NUC6 J3455 · UPTIME {m['uptime']}H · TEMP {int(m['temp'])}°C")
+            st.write(render_bar("CPU", m['cpu']), unsafe_allow_html=True)
+            ram_info = f"({m['ram_used']:.2f}G / {m['ram_total']:.2f}G)"
+            st.write(render_bar("MEM", m['ram'], ram_info), unsafe_allow_html=True)
 
-    with network_box:
-        st.markdown("**NETWORK I/O**")
-        if m['net']:
-            net_data = [{"NIC": n, "TX": f"{s.bytes_sent/1024**2:.1f}M", "RX": f"{s.bytes_recv/1024**2:.1f}M"} for n, s in m['net'].items()]
-            st.dataframe(pd.DataFrame(net_data), width="stretch", hide_index=True)
-        else:
-            st.caption("No active network interfaces")
+        with st.container(border=True):
+            st.markdown("**NETWORK I/O**")
+            if m['net']:
+                net_data = [{"NIC": n, "TX": f"{s.bytes_sent/1024**2:.1f}M", "RX": f"{s.bytes_recv/1024**2:.1f}M"} for n, s in m['net'].items()]
+                st.dataframe(pd.DataFrame(net_data), width="stretch", hide_index=True)
+            else:
+                st.caption("No active network interfaces")
 
-    with storage_box:
-        st.markdown("**STORAGE**")
-        if m['disks']:
-            for dev, usage in m['disks'].items():
-                dev_label = dev.rsplit('/', 1)[-1]
-                st.write(render_bar(f"DSK {dev_label}", usage.percent), unsafe_allow_html=True)
-        else:
-            st.caption("No disks detected")
+    with col_r:
+        with st.container(border=True):
+            st.markdown("**STORAGE**")
+            if m['disks']:
+                for dev, usage in m['disks'].items():
+                    dev_label = dev.rsplit('/', 1)[-1]
+                    st.write(render_bar(f"DSK {dev_label}", usage.percent), unsafe_allow_html=True)
+            else:
+                st.caption("No disks detected")
 
 
 def render_containers():
     containers = engine.get_container_details()
-    with containers_box:
+    with st.container(border=True):
         st.markdown(f"**CONTAINERS ({len(containers)})**")
         render_container_table(containers)
 
 
 live = st.sidebar.checkbox('Live Update', value=True)
-
-# st.fragment(run_every=...) переопрашивает только тело фрагмента через
-# вебсокет, без полного rerun страницы (в отличие от прежнего
-# time.sleep() + st.rerun()) — это и было источником мигания.
-# У контейнеров свой, более редкий интервал (CONTAINER_REFRESH_INTERVAL),
-# так что таблица не перерисовывается на каждый системный тик.
-st.fragment(render_system, run_every=config.UPDATE_INTERVAL if live else None)()
+st.fragment(render_system_and_storage, run_every=config.UPDATE_INTERVAL if live else None)()
 st.fragment(render_containers, run_every=config.CONTAINER_REFRESH_INTERVAL if live else None)()
