@@ -62,6 +62,7 @@ def render_system_and_storage():
         with st.container(border=True):
             st.markdown("**SYSTEM RESOURCES**")
             st.caption(f"CPU: {engine.cpu_model} · UPTIME {m['uptime']}H · TEMP {int(m['temp'])}°C")
+            st.caption(f"RAM: {engine.ram_info}")
             st.write(render_bar("CPU", m['cpu']), unsafe_allow_html=True)
             ram_info = f"({m['ram_used']:.2f}G / {m['ram_total']:.2f}G)"
             st.write(render_bar("MEM", m['ram'], ram_info), unsafe_allow_html=True)

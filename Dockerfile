@@ -5,6 +5,11 @@ FROM python:3.11-slim@sha256:9c900dea9e8fb7e16277c179b555cc72d29a352dbc33cff48ad
 
 WORKDIR /app
 
+# dmidecode нужен только для чтения типа/частоты RAM из DMI-таблиц хоста
+# (psutil/procfs этого не дают) — сам по себе лёгкий, без тяжёлых зависимостей
+RUN apt-get update && apt-get install -y --no-install-recommends dmidecode \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 

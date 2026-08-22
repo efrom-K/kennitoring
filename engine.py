@@ -3,6 +3,7 @@ import docker
 import datetime
 import os
 import platform
+import subprocess
 import time
 import threading
 import concurrent.futures
@@ -23,6 +24,7 @@ class MonitorEngine:
         self._container_refresh_lock = threading.Lock()
         self._container_refresh_running = False
         self.cpu_model = self._detect_cpu_model()
+        self.ram_info = self._detect_ram_info()
 
     def _detect_cpu_model(self):
         # Модель CPU не меняется за время работы — читаем один раз при старте.
@@ -37,6 +39,45 @@ class MonitorEngine:
         except Exception:
             pass
         return platform.processor() or platform.machine() or "Unknown CPU"
+
+    def _detect_ram_info(self):
+        # Тип/частоту planok можно узнать только из DMI-таблиц (dmidecode) —
+        # в /proc и psutil этих данных нет. Требует пакет dmidecode в образе
+        # и privileged: true + смонтированный /sys (уже есть в docker-compose.yml).
+        ram_type, ram_speed = self._dmidecode_memory()
+        total_gb = psutil.virtual_memory().total / (1024**3)
+
+        parts = [p for p in (ram_type, ram_speed) if p]
+        parts.append(f"{total_gb:.2f}GB")
+        return " ".join(parts)
+
+    def _dmidecode_memory(self):
+        try:
+            out = subprocess.run(
+                ['dmidecode', '-t', 'memory'],
+                capture_output=True, text=True, timeout=5
+            ).stdout
+        except Exception:
+            return None, None
+
+        ram_type = None
+        ram_speed = None
+        for block in out.split('\n\n'):
+            if 'Memory Device' not in block or 'No Module Installed' in block:
+                continue
+            for line in block.splitlines():
+                line = line.strip()
+                if line.startswith('Type:') and not ram_type:
+                    t = line.split(':', 1)[1].strip()
+                    if t and t != 'Unknown':
+                        ram_type = t
+                elif line.startswith('Speed:') and not ram_speed:
+                    s = line.split(':', 1)[1].strip()
+                    if s and s != 'Unknown':
+                        ram_speed = s
+            if ram_type and ram_speed:
+                break
+        return ram_type, ram_speed
 
     def get_system_metrics(self):
         vm = psutil.virtual_memory()
