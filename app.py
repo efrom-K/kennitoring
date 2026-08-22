@@ -97,5 +97,14 @@ def render_containers():
 
 
 live = st.sidebar.checkbox('Live Update', value=True)
-st.fragment(render_system_and_storage, run_every=config.UPDATE_INTERVAL if live else None)()
+
+# Порядок важен: get_container_details() на холодном кеше блокирующе опрашивает
+# docker stats() по всем контейнерам (несколько секунд). Если в этот момент
+# уже тикает второй, быстрый фрагмент (каждую 1с), у контейнерной таблицы
+# сам dataframe-виджет пропадает насовсем (заголовок "CONTAINERS (N)"
+# остаётся, а таблица под ним — нет; проверено на реальном
+# деплое: docker exec + Playwright, воспроизводится стабильно при обратном
+# порядке и стабильно чинится в этом). Поэтому медленный фрагмент запускаем
+# первым, пока быстрый ещё не начал тикать.
 st.fragment(render_containers, run_every=config.CONTAINER_REFRESH_INTERVAL if live else None)()
+st.fragment(render_system_and_storage, run_every=config.UPDATE_INTERVAL if live else None)()
