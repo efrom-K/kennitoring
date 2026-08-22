@@ -2,6 +2,7 @@ import psutil
 import docker
 import datetime
 import os
+import platform
 import time
 import threading
 import concurrent.futures
@@ -21,6 +22,21 @@ class MonitorEngine:
         self._container_cache_time = 0.0
         self._container_refresh_lock = threading.Lock()
         self._container_refresh_running = False
+        self.cpu_model = self._detect_cpu_model()
+
+    def _detect_cpu_model(self):
+        # Модель CPU не меняется за время работы — читаем один раз при старте.
+        # PROCFS_PATH может указывать на /host/proc (см. docker-compose.yml),
+        # чтобы читать реальные данные хоста, а не контейнера.
+        procfs = getattr(psutil, 'PROCFS_PATH', '/proc')
+        try:
+            with open(os.path.join(procfs, 'cpuinfo')) as f:
+                for line in f:
+                    if line.lower().startswith('model name'):
+                        return line.split(':', 1)[1].strip()
+        except Exception:
+            pass
+        return platform.processor() or platform.machine() or "Unknown CPU"
 
     def get_system_metrics(self):
         vm = psutil.virtual_memory()

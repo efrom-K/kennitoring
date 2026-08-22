@@ -25,21 +25,9 @@ def render_container_table(containers):
         st.caption("No containers found / Docker unavailable")
         return
 
-    # Ссылка строится от хоста, которым сейчас пользуется браузер (LAN IP,
-    # tailscale-адрес, домен — не важно), чтобы порт открывался тем же путём,
-    # каким открыт сам дашборд.
-    host = st.context.headers.get("Host", "localhost").split(":")[0]
-
-    def _port_to_url(port_str):
-        if port_str == "-":
-            return ""
-        first_port = port_str.split(",")[0].strip()
-        return f"http://{host}:{first_port}"
-
     df = pd.DataFrame(containers)
     df["alive"] = df["status"].apply(lambda s: "🟢" if s == "running" else "⚫")
-    df["url"] = df["port"].apply(_port_to_url)
-    df = df[["alive", "name", "url", "cpu_percent", "ram_percent", "ram_mb"]]
+    df = df[["alive", "name", "port", "cpu_percent", "ram_percent", "ram_mb"]]
 
     st.dataframe(
         df,
@@ -48,7 +36,7 @@ def render_container_table(containers):
         column_config={
             "alive": st.column_config.TextColumn(" ", width="small"),
             "name": st.column_config.TextColumn("Container"),
-            "url": st.column_config.LinkColumn("Port", display_text=r"https?://[^:/]+:(\d+)", width="small"),
+            "port": st.column_config.TextColumn("Port", width="small"),
             "cpu_percent": st.column_config.ProgressColumn("CPU", format="%.1f%%", min_value=0, max_value=100),
             "ram_percent": st.column_config.ProgressColumn("RAM %", format="%.1f%%", min_value=0, max_value=100),
             "ram_mb": st.column_config.NumberColumn("RAM (MB)", format="%d MB"),
@@ -73,7 +61,7 @@ def render_system_and_storage():
     with col_l:
         with st.container(border=True):
             st.markdown("**SYSTEM RESOURCES**")
-            st.caption(f"HW: INTEL NUC6 J3455 · UPTIME {m['uptime']}H · TEMP {int(m['temp'])}°C")
+            st.caption(f"CPU: {engine.cpu_model} · UPTIME {m['uptime']}H · TEMP {int(m['temp'])}°C")
             st.write(render_bar("CPU", m['cpu']), unsafe_allow_html=True)
             ram_info = f"({m['ram_used']:.2f}G / {m['ram_total']:.2f}G)"
             st.write(render_bar("MEM", m['ram'], ram_info), unsafe_allow_html=True)
