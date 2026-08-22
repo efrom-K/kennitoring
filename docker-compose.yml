@@ -1,6 +1,11 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      # Контейнерный bridge на этом хосте заворачивается в TPROXY (Xray) и
+      # не может достучаться наружу (pip install подвисает на DNS) — сборка
+      # идёт в сетевом namespace хоста, где путь наружу уже рабочий
+      network: host
     container_name: kennitoring
     restart: always
     privileged: true 
