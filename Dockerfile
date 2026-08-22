@@ -1,11 +1,9 @@
-FROM python:3.11-slim
+# Закреплено по digest, а не по тегу: если образ уже есть в локальном кеше,
+# сборка берёт его целиком офлайн, без обращения к registry за метаданными
+# (тег mutable и требует HEAD-запроса на каждый build; digest — нет)
+FROM python:3.11-slim@sha256:9c900dea9e8fb7e16277c179b555cc72d29a352dbc33cff48ad5a0412fd5bfc7
 
 WORKDIR /app
-
-RUN apt-get update && apt-get install -y \
-    build-essential \
-    gcc \
-    && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
