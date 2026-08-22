@@ -37,16 +37,12 @@ def render_container_table(containers):
         return f"http://{host}:{first_port}"
 
     df = pd.DataFrame(containers)
-    df["alive"] = df["status"].apply(lambda s: "●" if s == "running" else "○")
+    df["alive"] = df["status"].apply(lambda s: "🟢" if s == "running" else "⚫")
     df["url"] = df["port"].apply(_port_to_url)
     df = df[["alive", "name", "url", "cpu_percent", "ram_percent", "ram_mb"]]
 
-    def _dot_style(val):
-        color = config.ACCENT_COLOR if val == "●" else "#555555"
-        return f"color: {color}; font-size: 1.1rem;"
-
     st.dataframe(
-        df.style.map(_dot_style, subset=["alive"]),
+        df,
         width="stretch",
         hide_index=True,
         column_config={
@@ -62,16 +58,6 @@ def render_container_table(containers):
 
 st.title("KENNITORING NODE")
 st.divider()
-
-# get_container_details() на холодном кеше блокирующе опрашивает docker
-# stats() по всем контейнерам (несколько секунд). Прогреваем его здесь, ДО
-# того как фрагменты начнут тикать — иначе, если в этот момент уже тикает
-# быстрый фрагмент (каждую 1с), у контейнерной таблицы насовсем пропадает
-# сам dataframe-виджет (заголовок "CONTAINERS (N)" остаётся, таблица под
-# ним — нет). Проверено на реальном деплое: docker exec + Playwright.
-if 'containers_warmed' not in st.session_state:
-    engine.get_container_details()
-    st.session_state.containers_warmed = True
 
 
 # Важно: каждый фрагмент строит СВОЙ DOM целиком, с нуля, при каждом тике —

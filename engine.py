@@ -3,6 +3,7 @@ import docker
 import datetime
 import os
 import time
+import threading
 import concurrent.futures
 import config
 
@@ -18,6 +19,8 @@ class MonitorEngine:
         self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=config.CONTAINER_STATS_WORKERS)
         self._container_cache = []
         self._container_cache_time = 0.0
+        self._container_refresh_lock = threading.Lock()
+        self._container_refresh_running = False
 
     def get_system_metrics(self):
         vm = psutil.virtual_memory()
@@ -64,27 +67,45 @@ class MonitorEngine:
         return disks
 
     def get_container_details(self):
-        if not self.docker_client: return []
-
-        now = time.time()
-        if now - self._container_cache_time < config.CONTAINER_REFRESH_INTERVAL:
+        # Никогда не блокирует вызывающий поток: даже полный сбор docker stats()
+        # по всем контейнерам занимает несколько секунд (см. _refresh_container_cache),
+        # а это дергается из Streamlit-фрагмента на UI-потоке. Отдаём то, что есть в
+        # кеше (на самом первом вызове — пустой список), и в фоне обновляем его,
+        # если он устарел.
+        if not self.docker_client:
             return self._container_cache
 
-        cpu_count = psutil.cpu_count() or 1
-        total_ram = psutil.virtual_memory().total
-        try:
-            containers = self.docker_client.containers.list()
-        except Exception:
-            return self._container_cache
+        if time.time() - self._container_cache_time >= config.CONTAINER_REFRESH_INTERVAL:
+            self._maybe_start_background_refresh()
 
-        # docker stats() блокируется на ~1-2с (Docker сэмплит cgroup дважды),
-        # поэтому опрашиваем контейнеры параллельно, а не последовательно
-        futures = [self._executor.submit(self._fetch_container_detail, c, cpu_count, total_ram) for c in containers]
-        results = [f.result() for f in futures]
-
-        self._container_cache = sorted([d for d in results if d], key=lambda x: x['name'])
-        self._container_cache_time = now
         return self._container_cache
+
+    def _maybe_start_background_refresh(self):
+        with self._container_refresh_lock:
+            if self._container_refresh_running:
+                return
+            self._container_refresh_running = True
+        threading.Thread(target=self._refresh_container_cache, daemon=True).start()
+
+    def _refresh_container_cache(self):
+        try:
+            cpu_count = psutil.cpu_count() or 1
+            total_ram = psutil.virtual_memory().total
+            try:
+                containers = self.docker_client.containers.list()
+            except Exception:
+                return
+
+            # docker stats() блокируется на ~1-2с (Docker сэмплит cgroup дважды),
+            # поэтому опрашиваем контейнеры параллельно, а не последовательно
+            futures = [self._executor.submit(self._fetch_container_detail, c, cpu_count, total_ram) for c in containers]
+            results = [f.result() for f in futures]
+
+            self._container_cache = sorted([d for d in results if d], key=lambda x: x['name'])
+            self._container_cache_time = time.time()
+        finally:
+            with self._container_refresh_lock:
+                self._container_refresh_running = False
 
     def _fetch_container_detail(self, c, cpu_count, total_ram):
         try:
