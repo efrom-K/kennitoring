@@ -25,9 +25,21 @@ def render_container_table(containers):
         st.caption("No containers found / Docker unavailable")
         return
 
+    # Ссылка строится от хоста, которым сейчас пользуется браузер (LAN IP,
+    # tailscale-адрес, домен — не важно), чтобы порт открывался тем же путём,
+    # каким открыт сам дашборд.
+    host = st.context.headers.get("Host", "localhost").split(":")[0]
+
+    def _port_to_url(port_str):
+        if port_str == "-":
+            return ""
+        first_port = port_str.split(",")[0].strip()
+        return f"http://{host}:{first_port}"
+
     df = pd.DataFrame(containers)
     df["alive"] = df["status"].apply(lambda s: "●" if s == "running" else "○")
-    df = df[["alive", "name", "port", "cpu_percent", "ram_percent", "ram_mb"]]
+    df["url"] = df["port"].apply(_port_to_url)
+    df = df[["alive", "name", "url", "cpu_percent", "ram_percent", "ram_mb"]]
 
     def _dot_style(val):
         color = config.ACCENT_COLOR if val == "●" else "#555555"
@@ -40,7 +52,7 @@ def render_container_table(containers):
         column_config={
             "alive": st.column_config.TextColumn(" ", width="small"),
             "name": st.column_config.TextColumn("Container"),
-            "port": st.column_config.TextColumn("Port", width="small"),
+            "url": st.column_config.LinkColumn("Port", display_text=r"https?://[^:/]+:(\d+)", width="small"),
             "cpu_percent": st.column_config.ProgressColumn("CPU", format="%.1f%%", min_value=0, max_value=100),
             "ram_percent": st.column_config.ProgressColumn("RAM %", format="%.1f%%", min_value=0, max_value=100),
             "ram_mb": st.column_config.NumberColumn("RAM (MB)", format="%d MB"),
@@ -50,6 +62,16 @@ def render_container_table(containers):
 
 st.title("KENNITORING NODE")
 st.divider()
+
+# get_container_details() на холодном кеше блокирующе опрашивает docker
+# stats() по всем контейнерам (несколько секунд). Прогреваем его здесь, ДО
+# того как фрагменты начнут тикать — иначе, если в этот момент уже тикает
+# быстрый фрагмент (каждую 1с), у контейнерной таблицы насовсем пропадает
+# сам dataframe-виджет (заголовок "CONTAINERS (N)" остаётся, таблица под
+# ним — нет). Проверено на реальном деплое: docker exec + Playwright.
+if 'containers_warmed' not in st.session_state:
+    engine.get_container_details()
+    st.session_state.containers_warmed = True
 
 
 # Важно: каждый фрагмент строит СВОЙ DOM целиком, с нуля, при каждом тике —
@@ -97,14 +119,5 @@ def render_containers():
 
 
 live = st.sidebar.checkbox('Live Update', value=True)
-
-# Порядок важен: get_container_details() на холодном кеше блокирующе опрашивает
-# docker stats() по всем контейнерам (несколько секунд). Если в этот момент
-# уже тикает второй, быстрый фрагмент (каждую 1с), у контейнерной таблицы
-# сам dataframe-виджет пропадает насовсем (заголовок "CONTAINERS (N)"
-# остаётся, а таблица под ним — нет; проверено на реальном
-# деплое: docker exec + Playwright, воспроизводится стабильно при обратном
-# порядке и стабильно чинится в этом). Поэтому медленный фрагмент запускаем
-# первым, пока быстрый ещё не начал тикать.
-st.fragment(render_containers, run_every=config.CONTAINER_REFRESH_INTERVAL if live else None)()
 st.fragment(render_system_and_storage, run_every=config.UPDATE_INTERVAL if live else None)()
+st.fragment(render_containers, run_every=config.CONTAINER_REFRESH_INTERVAL if live else None)()
