@@ -1,93 +1,33 @@
-# 🛡️ Kennitoring
+# Kennitoring
+A real-time, read-only host and Docker dashboard for small Linux machines. Same **KENNITORING NODE** screen and 8050 port, now a self-contained Rust binary. Also runs natively on macOS, with no Python, Streamlit or database at runtime.
 
-**Ultra-lightweight, real-time System & Docker monitoring for resource-constrained edge nodes.**
+## Run locally
+Requires Rust 1.88+. From this directory:
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B.svg)](https://streamlit.io/)
-[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-
----
-
-## 🚀 The Vision
-
-Most monitoring stacks (Prometheus + Grafana + Exporters) consume more resources than the microservices they are supposed to monitor. **Kennitoring** solves this paradox. 
-
-Designed for **HomeLabs, Edge Infrastructure, and SBCs** (Intel NUC, Raspberry Pi, Orange Pi), it provides a "Single Pane of Glass" view into your hardware with a near-zero footprint. It was born to monitor decentralized nodes running high-load services like **Wireguard, Xray, and Samba** on low-power Intel Celeron/Pentium silicon.
-
-### ⚡ Performance Benchmarks (Intel® J3455 / 4GB RAM):
-* **CPU Usage:** < 3%
-* **RAM Footprint:** ~150 MB
-* **Disk I/O:** Zero (No persistent DB overhead)
-
----
-
-## ✨ Key Technical Features
-
-* **🔍 Smart Interface Filtering:** Automatically excludes ephemeral Docker bridges (`br-*`), virtual Ethernet pairs (`veth*`), and loopbacks. Focus only on physical NICs and active VPN tunnels.
-* **🐳 Docker Engine Native:** Deep integration via `docker-py`. Monitor container health, resource pressure, and orchestration status in real-time.
-* **📊 Volatile Telemetry History:** Implements `st.session_state` with `collections.deque` for rolling time-series data without the weight of an external database.
-* **🛠️ Hardware-Agnostic Storage:** Intelligent deduplication of mount points by physical device ID. Accurate reporting for complex partition layouts.
-* **🎨 High Information Density:** Custom CSS-injected Streamlit UI optimized for "Couch Monitoring" on 32" screens or tablets.
-
-![Kennitoring Interface](assets/kennitoring_ui.png)
-
----
-
-## 🛠️ Technology Stack
-
-| Layer | Technology |
-| :--- | :--- |
-| **Language** | Python 3.10+ |
-| **UI Framework** | Streamlit (High-density Dashboard) |
-| **System Telemetry** | `psutil` (Low-level system utilities) |
-| **Orchestration** | `docker-py` (Docker Engine SDK) |
-| **Data Handling** | `pandas` & `collections.deque` |
-
----
-
-## 📦 Deployment
-
-### The "One-Liner" (Docker)
-The recommended way to deploy Kennitoring. Just mount the socket and go:
-
-```bash
-docker run -d \
-  --name kennitoring \
-  --restart unless-stopped \
-  -v /var/run/docker.sock:/var/run/docker.sock:ro \
-  -p 8050:8050 \
-  efimr/kennitoring:latest
+```sh
+./run.sh                        # or cargo run --locked --release
+# open http://127.0.0.1:8050
 ```
-### Manual Installation
 
-```bash
-# Clone the repository
-git clone [https://github.com/efrom-K/kennitoring.git](https://github.com/efrom-K/kennitoring.git)
-cd kennitoring
+By default only loopback is bound. Set `KENNITORING_BIND` to an explicit address for a trusted LAN. There is no built-in authentication: do not expose this service to the public Internet. Embedded font, CSS and browser script work offline.
 
-# Install core dependencies
-pip install -r requirements.txt
+## Linux / Docker host
+The existing `docker compose up -d --build` deployment keeps the host network, port, proc/sys mounts and optional DMI hardware detection. The image build downloads Rust crates, build/runtime images and Debian packages. Nothing here automatically modifies your running NUC. The existing main-branch push workflow **does deploy**. Validate the candidate first.
 
-# Launch the engine
-streamlit run monitor.py
+Use `PROCFS_PATH=/host/proc` for the host's Linux procfs and `/sys` for temperature. For host disk space in this mode the reader resolves mount points relative to `/host/proc/1/root`. Mounts the service cannot inspect are skipped. DMI fields require suitable permissions; don't grant broad privileges just to show a DIMM's speed. The existing privileged Compose profile should be trusted like a host administrator.
+
+Docker is optional. Defaults to `unix:///var/run/docker.sock`. For Docker Desktop, if installed, point `DOCKER_HOST` to its actual Unix socket. Also supports `tcp://host:port`, and Docker TLS verification via `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH/{ca,cert,key}.pem` (curl required **only** for TCP). The service never starts/stops containers, runs commands in them or writes to the engine. A raw Docker socket still confers full daemon privileges even mounted read-only; prefer a restricted GET-only socket proxy where available. Host RAM means RAM of the monitored system (for a native Mac with Docker Desktop this differs from Docker's Linux VM).
+
+## Dashboard
+Systems refresh once a second; per-container samples refresh in the background every five seconds with at most four concurrent requests. Each tick is shared, independent of the number of open clients. Open **Settings → Live Update** to pause just that tab. A hidden tab stops polling and catches up on return. Click a container table heading to sort. CPU can exceed 100% across multiple cores; the numerical value is preserved. Unavailable sensors show a dash. If Docker drops, the last good rows are marked stale.
+
+## Checks
+```sh
+cargo fmt --check
+cargo test --locked
+cargo build --release --locked
+# Optional end-to-end: Python playwright + local Google Chrome, no Docker daemon required
+python3 tests/browser.py
 ```
----
 
-## 🗺️ Roadmap
-
-* **[ ] Container Control:** Integration of Start/Stop/Restart triggers via UI.
-* **[ ] Alerting Engine:** Telegram & Webhook notifications for resource threshold breaches.
-* **[✅] Thermal Insights:** Real-time monitoring for NVMe and CPU package temperatures.
-* **[ ] Multi-node View:** Ability to aggregate telemetry from multiple Kennitoring agents.
-
----
-
-## 👨‍💻 Author
-Efim Romanchenko – *Infrastructure Engineer & AI Researcher*
-* **LinkedIn:** https://www.linkedin.com/in/efim-romanchenko/
-* **Projects:** Focused on high-performance networking and AI-driven diagnostics (VetAI).
-
----
-
-*Give a ⭐️ if this project helped your HomeLab stay lean and cool!*
+See [parity & known limits](docs/PARITY.md) and [measurements](docs/MEASUREMENTS.md). Original fall-back revision: `32e10b3`. MIT; bundled font: [SIL Open Font License](web/FONT-LICENSE.txt).

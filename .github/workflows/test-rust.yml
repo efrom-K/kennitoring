@@ -1,0 +1,22 @@
+name: Check Rust monitor
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo test --locked
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: docker build --tag kennitoring:ci .
+      - name: Smoke test container without host privileges
+        run: |
+          set -eu
+          id=$(docker run --detach --publish 127.0.0.1:18050:8050 kennitoring:ci)
+          trap 'docker rm --force "$id" >/dev/null' EXIT
+          curl --retry 12 --retry-delay 1 --retry-connrefused --fail http://127.0.0.1:18050/healthz
+          curl --fail --silent http://127.0.0.1:18050/ | grep -q 'KENNITORING NODE'

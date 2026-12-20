@@ -1,10 +1,7 @@
-.git
-.github
-assets
-__pycache__
-*.pyc
-.venv
-venv
-README.md
-LICENSE
-docker-compose.yml
+*
+!Cargo.toml
+!Cargo.lock
+!src
+!src/**
+!web
+!web/**
