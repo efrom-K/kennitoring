@@ -74,3 +74,7 @@ For deliberately cluster-wide pod inventory, set the scope to `'*'` and replace 
 See [K3s cluster access](https://docs.k3s.io/cluster-access), [RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/), [service accounts](https://kubernetes.io/docs/concepts/security/service-accounts/) and [Kubernetes list pagination](https://kubernetes.io/docs/reference/using-api/api-concepts/).
 
 The HTTPS connectors require curl, verify certificates (system CA or explicit file), do not follow redirects and do not send credentials to a proxy. No endpoint is contacted until configured; mount only explicit connector files and pass only the chosen environment settings into a container. Test with `python3 tests/infrastructure.py` after building release: local TLS mock plus a libvirt CLI fixture, not a live Kubernetes cluster, Proxmox node or libvirt hypervisor.
+
+## Verification
+
+The M2 Chrome test used local TLS fixtures for Kubernetes and Proxmox and an isolated UNIX-socket fixture for virsh: authenticated reads, TLS rejection, pagination, token rotation, socket appearance without restart, stale rows after a 403 and mobile layout passed. Separately, a disposable NUC Docker candidate ran on loopback with capabilities dropped. Its system dashboard and health endpoint responded, and all 13 running Docker containers (including the candidate itself) matched the daemon. The NUC had no detected libvirt or K3s service and no configured Proxmox endpoint, so it validated the unconnected states rather than a live cluster or hypervisor.
