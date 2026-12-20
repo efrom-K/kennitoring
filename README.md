@@ -1,33 +1,63 @@
-# Kennitoring
-A real-time, read-only host and Docker dashboard for small Linux machines. Same **KENNITORING NODE** screen and 8050 port, now a self-contained Rust binary. Also runs natively on macOS, with no Python, Streamlit or database at runtime.
+<div align="center">
 
-## Run locally
-Requires Rust 1.88+. From this directory:
+# Kennitoring
+
+**A small Rust dashboard for a host that has better things to do.**
+
+CPU, memory, disks, network and Docker on one screen. Designed for a home lab, a NUC or any small Linux box. Also runs natively on macOS.
+
+![Rust 1.88+](https://img.shields.io/badge/Rust-1.88%2B-b7410e) ![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS-30363d) [![License: MIT](https://img.shields.io/badge/license-MIT-3fb950)](LICENSE)
+
+</div>
+
+![Kennitoring’s dark, monospace dashboard showing system resources, network, storage and Docker containers with example data](assets/dashboard.png)
+
+*The real dashboard renderer, populated with synthetic data. No live host information is shown.*
+
+## What it does
+
+- **Host at a glance:** CPU load, temperature where supported, memory, uptime, disk usage and network totals.
+- **Docker without the CLI:** container status, published ports, CPU and RAM; search, sort, expand and export as CSV.
+- **A calm background process:** one shared host sample per second and Docker sampling every five seconds, with at most four concurrent requests. Hidden tabs stop polling. You can pause live updates per tab.
+- **One binary:** local HTML, CSS and JetBrains Mono are embedded. No Python, Streamlit or database at runtime.
+
+## Get it running
+
+With Rust 1.88 or later:
 
 ```sh
-./run.sh                        # or cargo run --locked --release
-# open http://127.0.0.1:8050
+git clone https://github.com/efrom-K/kennitoring.git
+cd kennitoring
+./run.sh
 ```
 
-By default only loopback is bound. Set `KENNITORING_BIND` to an explicit address for a trusted LAN. There is no built-in authentication: do not expose this service to the public Internet. Embedded font, CSS and browser script work offline.
+Open **http://127.0.0.1:8050**. Docker is optional. On Linux, Kennitoring looks for the local Docker socket; on macOS, set `DOCKER_HOST` to your Docker Desktop socket if you use it.
 
-## Linux / Docker host
-The existing `docker compose up -d --build` deployment keeps the host network, port, proc/sys mounts and optional DMI hardware detection. The image build downloads Rust crates, build/runtime images and Debian packages. Nothing here automatically modifies your running NUC. The existing main-branch push workflow **does deploy**. Validate the candidate first.
+For a trusted Linux Docker host, see the [Compose and security notes](docs/DEPLOYMENT.md) before running:
 
-Use `PROCFS_PATH=/host/proc` for the host's Linux procfs and `/sys` for temperature. For host disk space in this mode the reader resolves mount points relative to `/host/proc/1/root`. Mounts the service cannot inspect are skipped. DMI fields require suitable permissions; don't grant broad privileges just to show a DIMM's speed. The existing privileged Compose profile should be trusted like a host administrator.
+```sh
+docker compose up -d --build
+```
 
-Docker is optional. Defaults to `unix:///var/run/docker.sock`. For Docker Desktop, if installed, point `DOCKER_HOST` to its actual Unix socket. Also supports `tcp://host:port`, and Docker TLS verification via `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH/{ca,cert,key}.pem` (curl required **only** for TCP). The service never starts/stops containers, runs commands in them or writes to the engine. A raw Docker socket still confers full daemon privileges even mounted read-only; prefer a restricted GET-only socket proxy where available. Host RAM means RAM of the monitored system (for a native Mac with Docker Desktop this differs from Docker's Linux VM).
+## How light is it?
 
-## Dashboard
-Systems refresh once a second; per-container samples refresh in the background every five seconds with at most four concurrent requests. Each tick is shared, independent of the number of open clients. Open **Settings → Live Update** to pause just that tab. A hidden tab stops polling and catches up on return. Click a container table heading to sort. CPU can exceed 100% across multiple cores; the numerical value is preserved. Unavailable sensors show a dash. If Docker drops, the last good rows are marked stale.
+One 30-second test on a MacBook Air M2, after warm-up, one open dashboard tab, no Docker daemon. These are server-process measurements, not browser usage or a production estimate.
 
-## Checks
+| | Rust | Previous Python version |
+| :-- | --: | --: |
+| Median RSS | **6.23 MiB** | 125.83 MiB |
+| Average CPU, as % of one logical core | **0.26%** | 6.10% |
+
+The previous version needed an empty temperature response to run on macOS. See the [methodology and reproduction steps](docs/MEASUREMENTS.md) and [feature parity and limits](docs/PARITY.md).
+
+## Develop
+
 ```sh
 cargo fmt --check
 cargo test --locked
 cargo build --release --locked
-# Optional end-to-end: Python playwright + local Google Chrome, no Docker daemon required
-python3 tests/browser.py
 ```
 
-See [parity & known limits](docs/PARITY.md) and [measurements](docs/MEASUREMENTS.md). Original fall-back revision: `32e10b3`. MIT; bundled font: [SIL Open Font License](web/FONT-LICENSE.txt).
+The optional browser check uses Python Playwright and local Chrome against a mock Docker socket: `python3 tests/browser.py`.
+
+[MIT](LICENSE). JetBrains Mono is bundled under the [SIL Open Font License](web/FONT-LICENSE.txt).
