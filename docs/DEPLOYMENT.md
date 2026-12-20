@@ -21,4 +21,4 @@ The default is `unix:///var/run/docker.sock`. For Docker Desktop, use the actual
 
 ## Project CI
 
-The existing self-hosted GitHub Actions workflow deploys pushes to `main` to the home server. Validate changes before merging. For rollbacks use the prior verified image or revert the release commit through the same deployment process. Build and CI outputs are not committed.
+The existing self-hosted GitHub Actions workflow deploys pushes to `main` to the home server. Builds use the default isolated network without a BuildKit host-network entitlement; the runtime host network is independent. Validate changes before merging. For rollbacks use the prior verified image or revert the release commit through the same deployment process. Build and CI outputs are not committed.
