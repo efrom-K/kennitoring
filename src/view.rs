@@ -130,9 +130,9 @@ fn progress(v: f64) -> String {
         v.clamp(0., 100.)
     )
 }
-pub fn page(system: &str, containers: &str) -> String {
+pub fn page(system: &str, containers: &str, infra: &str) -> String {
     format!(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Kennitoring</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"><script defer src="/live.js"></script></head><body><main><header><h1>KENNITORING NODE</h1><details id="settings"><summary>Settings</summary><div><label><input id="live" type="checkbox" checked> Live Update</label></div></details></header><div id="system" class="grid">{system}</div><section id="containers">{containers}</section><p id="connection" role="status"></p></main></body></html>"#
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Kennitoring</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"><script defer src="/live.js"></script></head><body><main><header><h1>KENNITORING NODE</h1><details id="settings"><summary>Settings</summary><div><label><input id="live" type="checkbox" checked> Live Update</label></div></details></header><div id="system" class="grid">{system}</div><section id="containers">{containers}</section><section id="infra">{infra}</section><p id="connection" role="status"></p></main></body></html>"#
     )
 }
 #[cfg(test)]

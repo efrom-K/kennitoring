@@ -54,6 +54,7 @@ fn web_entrypoint_and_no_engine() {
         "STORAGE",
         "Live Update",
         "CONTAINERS (0)",
+        "VIRTUALIZATION &amp; CLUSTER",
     ] {
         assert!(h.contains(label), "{label}")
     }

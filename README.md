@@ -50,6 +50,21 @@ One 30-second test on a MacBook Air M2, after warm-up, one open dashboard tab, n
 
 The previous version needed an empty temperature response to run on macOS. See the [methodology and reproduction steps](docs/MEASUREMENTS.md) and [feature parity and limits](docs/PARITY.md).
 
+## Home NUC: same host, before and after
+
+With one active browser tab and 12 real Docker containers visible after rollout, five samples of `docker stats` per release gave these medians:
+
+| NUC container | Previous Python | Rust |
+| :-- | --: | --: |
+| Memory used | 174.40 MiB | **1.57 MiB** |
+| CPU | 13.10% | **0.36%** |
+
+This is a short Docker measurement, not a long-term load test. It is separate from the Mac process RSS figures above.
+
+## Virtual machines and K3s
+
+The same dashboard detects local libvirt sockets and K3s installation markers. Read-only connectors show your QEMU guests, Proxmox VMs/LXC, and Kubernetes nodes and pods. No login or private Kubernetes configuration is discovered automatically. See [supported providers, setup and least privileges](docs/INFRASTRUCTURE.md).
+
 ## Develop
 
 ```sh

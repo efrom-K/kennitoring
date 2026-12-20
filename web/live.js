@@ -39,7 +39,7 @@
     const blob=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=blob;a.download='kennitoring-'+t.id+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(blob),1000);
   });
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.dataset.expanded){const id=document.body.dataset.expanded;delete document.body.dataset.expanded;const button=document.querySelector('[data-for="'+id+'"] [data-action=expand]');if(button){button.setAttribute('aria-expanded','false');button.focus();}}});
-  const intervals={system:1000,containers:5000};
+  const intervals={system:1000,containers:5000,infra:15000};
   function schedule(k,ms,g){timers.set(k,setTimeout(()=>tick(k,g),ms));}
   async function tick(k,g){if(g!==generation||!live.checked||document.hidden)return;
     const c=new AbortController();controllers.set(k,c);
@@ -48,6 +48,6 @@
       const el=document.getElementById(k),copy=el.cloneNode(false);copy.innerHTML=html;applyTables(copy);patch(el,copy);setStatus(k,false);
     }catch(e){if(g===generation&&e.name!=='AbortError')setStatus(k,true);}finally{if(g===generation)schedule(k,intervals[k],g);}
   }
-  function restart(immediate){generation++;for(const t of timers.values())clearTimeout(t);for(const c of controllers.values())c.abort();if(live.checked&&!document.hidden)for(const k of Object.keys(intervals))schedule(k,immediate?0:intervals[k],generation);}
+  function restart(immediate){generation++;for(const t of timers.values())clearTimeout(t);for(const c of controllers.values())c.abort();if(live.checked&&!document.hidden)for(const k of Object.keys(intervals))schedule(k,immediate?0:(k==='infra'?900:intervals[k]),generation);}
   live.addEventListener('change',()=>restart(true));document.addEventListener('visibilitychange',()=>restart(true));applyTables(document);restart(false);
 })();

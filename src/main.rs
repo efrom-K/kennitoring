@@ -1,4 +1,5 @@
 mod docker;
+mod infra;
 #[cfg(any(target_os = "linux", test))]
 #[cfg_attr(all(test, not(target_os = "linux")), allow(dead_code))]
 mod linux;
@@ -114,6 +115,7 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         at: Instant::now(),
     };
     let dock = Arc::new(Mutex::new(Dock::default()));
+    let infrastructure = infra::Infrastructure::new();
     eprintln!("Kennitoring listening on http://{}", server.server_addr());
     for req in server.incoming_requests() {
         let html = "text/html; charset=utf-8";
@@ -124,7 +126,11 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             match req.url().split('?').next().unwrap_or("") {
                 "/" => {
                     let s = sys.get();
-                    let h = view::page(&view::system(s), &container_html(&dock, s.total));
+                    let h = view::page(
+                        &view::system(s),
+                        &container_html(&dock, s.total),
+                        &infrastructure.render(),
+                    );
                     response(h.into_bytes(), html, 200)
                 }
                 "/fragment/system" => response(view::system(sys.get()).into_bytes(), html, 200),
@@ -133,6 +139,7 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     html,
                     200,
                 ),
+                "/fragment/infra" => response(infrastructure.render().into_bytes(), html, 200),
                 "/healthz" | "/_stcore/health" => response(b"ok".to_vec(), "text/plain", 200),
                 "/style.css" => response(
                     include_bytes!("../web/style.css").to_vec(),

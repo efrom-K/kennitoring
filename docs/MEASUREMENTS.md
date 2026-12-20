@@ -25,4 +25,14 @@ uv venv --python 3.13 artifacts/legacy-venv
 uv pip install --python artifacts/legacy-venv/bin/python -r ../kennitoring/requirements.txt
 python3 tests/benchmark.py --legacy ../kennitoring --venv artifacts/legacy-venv --seconds 30
 ```
-For a Linux rollout, compare both versions on the same host, same Docker workload and same set of open browser tabs (do not compare with the historical estimates in the old README). Check CPU temperature/DMI availability, actual filesystem list, Docker rows and 1s/5s cadence before switching traffic. Keep the old image/reference for rollback.
+## Home NUC · live rollout
+The original Rust rollout used the existing [GitHub Actions workflow](https://github.com/efrom-K/kennitoring/actions/runs/50618391664). Browser checks on the live NUC observed host temperature, RAM, network and storage, and all 12 running Docker containers. The previous image was retained for rollback.
+
+With one active browser tab, take five `docker stats --no-stream` samples of the monitor container before and after the rollout. Results from that host:
+
+| Monitor | Typical memory (median) | Typical CPU (median) |
+| :-- | --: | --: |
+| Streamlit/Python | 174.40 MiB | 13.10% |
+| Rust | 1.57 MiB | 0.36% |
+
+This is a short container-level check, not Mac RSS or a long-duration workload benchmark. It was taken before optional VM/K3s integrations existed; do not treat it as the cost of polling enabled external providers. The existing NUC deployment and its network were not changed while developing them.
